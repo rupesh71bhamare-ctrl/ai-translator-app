@@ -1,253 +1,324 @@
+import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
-import 'package:google_mlkit_translation/google_mlkit_translation.dart';
-import 'package:flutter_tts/flutter_tts.dart';
-import 'package:speech_to_text/speech_to_text.dart' as stt;
-import 'mediation_service.dart';
+import 'package:google_mobile_ads/google_mobile_ads.dart';
+import 'package:unity_ads_plugin/unity_ads_plugin.dart';
+import 'package:applovin_max/applovin_max.dart';
+import 'package:http/http.dart' as http;
 
-void main() async {
-  WidgetsFlutterBinding.ensureInitialized();
-  await MediationManager.instance.initialize(remoteConfigUrl: '');
-  runApp(const MaterialApp(
-    debugShowCheckedModeBanner: false,
-    home: TranslatorProScreen(),
-  ));
-}
+class WaterfallItem {
+  final String network;
+  final String placementId;
+  final double floorEcpm;
+  final int timeoutMs;
 
-class TranslatorProScreen extends StatefulWidget {
-  const TranslatorProScreen({super.key});
+  WaterfallItem({
+    required this.network,
+    required this.placementId,
+    required this.floorEcpm,
+    this.timeoutMs = 4500,
+  });
 
-  @override
-  State<TranslatorProScreen> createState() => _TranslatorProScreenState();
-}
-
-class _TranslatorProScreenState extends State<TranslatorProScreen> {
-  final TextEditingController _inputController = TextEditingController();
-  final FlutterTts _flutterTts = FlutterTts();
-  final stt.SpeechToText _speech = stt.SpeechToText();
-
-  TranslateLanguage _sourceLang = TranslateLanguage.marathi;
-  TranslateLanguage _targetLang = TranslateLanguage.english;
-
-  String _translatedText = '';
-  bool _isTranslating = false;
-  bool _isListening = false;
-  int _translationCount = 0;
-  bool _isVoiceUnlocked = false;
-  Widget _bannerWidget = const SizedBox.shrink();
-
-  final Map<String, TranslateLanguage> _languages = {
-    'Marathi (मराठी)': TranslateLanguage.marathi,
-    'English (अंग्रेज़ी)': TranslateLanguage.english,
-    'Hindi (हिंदी)': TranslateLanguage.hindi,
-    'Spanish (स्पेनिश)': TranslateLanguage.spanish,
-    'French (फ्रेंच)': TranslateLanguage.french,
-    'German (जर्मन)': TranslateLanguage.german,
-  };
-
-  @override
-  void initState() {
-    super.initState();
-    _loadBanner();
-  }
-
-  Future<void> _loadBanner() async {
-    final banner = await MediationManager.instance.getBannerWidget();
-    if (mounted) setState(() => _bannerWidget = banner);
-  }
-
-  void _swapLanguages() {
-    setState(() {
-      final temp = _sourceLang;
-      _sourceLang = _targetLang;
-      _targetLang = temp;
-      _inputController.text = _translatedText;
-      _translatedText = '';
-    });
-  }
-
-  Future<void> _toggleListening() async {
-    if (!_isListening) {
-      bool available = await _speech.initialize();
-      if (available) {
-        setState(() => _isListening = true);
-        _speech.listen(
-          localeId: _sourceLang == TranslateLanguage.marathi
-              ? 'mr_IN'
-              : (_sourceLang == TranslateLanguage.hindi ? 'hi_IN' : 'en_US'),
-          onResult: (val) => setState(() => _inputController.text = val.recognizedWords),
-        );
-      }
-    } else {
-      setState(() => _isListening = false);
-      _speech.stop();
-    }
-  }
-
-  Future<void> _translateText() async {
-    final text = _inputController.text.trim();
-    if (text.isEmpty) return;
-
-    setState(() => _isTranslating = true);
-
-    try {
-      final translator = OnDeviceTranslator(
-        sourceLanguage: _sourceLang,
-        targetLanguage: _targetLang,
-      );
-      final result = await translator.translateText(text);
-      await translator.close();
-
-      setState(() {
-        _translatedText = result;
-        _isTranslating = false;
-        _translationCount++;
-      });
-
-      if (_translationCount % 3 == 0) {
-        MediationManager.instance.showInterstitial();
-      }
-    } catch (e) {
-      setState(() {
-        _translatedText = 'पहली बार भाषा डाउनलोड हो रही है, इंटरनेट चालू रखें...';
-        _isTranslating = false;
-      });
-    }
-  }
-
-  Future<void> _speakTranslation() async {
-    if (_translatedText.isEmpty) return;
-
-    if (!_isVoiceUnlocked) {
-      MediationManager.instance.showRewarded(
-        onUserEarnedReward: () {
-          setState(() => _isVoiceUnlocked = true);
-          _playTts();
-        },
-      );
-    } else {
-      _playTts();
-    }
-  }
-
-  Future<void> _playTts() async {
-    await _flutterTts.setLanguage(_targetLang.bcpCode);
-    await _flutterTts.speak(_translatedText);
-  }
-
-  @override
-  void dispose() {
-    _inputController.dispose();
-    _flutterTts.stop();
-    _speech.stop();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('AI Voice & Text Translator Pro'),
-        backgroundColor: Colors.indigo,
-        foregroundColor: Colors.white,
-      ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: DropdownButtonFormField<TranslateLanguage>(
-                    initialValue: _sourceLang,
-                    isExpanded: true,
-                    decoration: const InputDecoration(border: OutlineInputBorder(), contentPadding: EdgeInsets.symmetric(horizontal: 10)),
-                    items: _languages.entries
-                        .map((e) => DropdownMenuItem(value: e.value, child: Text(e.key, overflow: TextOverflow.ellipsis)))
-                        .toList(),
-                    onChanged: (val) => setState(() => _sourceLang = val!),
-                  ),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.swap_horiz, size: 30, color: Colors.indigo),
-                  onPressed: _swapLanguages,
-                ),
-                Expanded(
-                  child: DropdownButtonFormField<TranslateLanguage>(
-                    initialValue: _targetLang,
-                    isExpanded: true,
-                    decoration: const InputDecoration(border: OutlineInputBorder(), contentPadding: EdgeInsets.symmetric(horizontal: 10)),
-                    items: _languages.entries
-                        .map((e) => DropdownMenuItem(value: e.value, child: Text(e.key, overflow: TextOverflow.ellipsis)))
-                        .toList(),
-                    onChanged: (val) => setState(() => _targetLang = val!),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            TextField(
-              controller: _inputController,
-              maxLines: 4,
-              decoration: InputDecoration(
-                hintText: 'बोलें या यहाँ लिखें (Marathi / English)...',
-                border: const OutlineInputBorder(),
-                suffixIcon: IconButton(
-                  icon: Icon(_isListening ? Icons.mic : Icons.mic_none, color: _isListening ? Colors.red : Colors.indigo, size: 28),
-                  onPressed: _toggleListening,
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
-            ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.indigo,
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(vertical: 14),
-              ),
-              onPressed: _isTranslating ? null : _translateText,
-              icon: const Icon(Icons.translate),
-              label: Text(_isTranslating ? 'अनुवाद हो रहा है...' : 'Translate (अनुवाद करें)'),
-            ),
-            const SizedBox(height: 20),
-            if (_translatedText.isNotEmpty)
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: Colors.indigo.shade50,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: Colors.indigo.shade200),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(_translatedText, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w500)),
-                    const Divider(),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.end,
-                      children: [
-                        TextButton.icon(
-                          onPressed: _speakTranslation,
-                          icon: Icon(_isVoiceUnlocked ? Icons.volume_up : Icons.lock_open, color: Colors.indigo),
-                          label: Text(_isVoiceUnlocked ? 'Listen (सुनें)' : 'Unlock Voice (Watch Ad)'),
-                        ),
-                        IconButton(
-                          icon: const Icon(Icons.copy, color: Colors.indigo),
-                          onPressed: () {
-                            Clipboard.setData(ClipboardData(text: _translatedText));
-                            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('कॉपी किया गया!')));
-                          },
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-          ],
-        ),
-      ),
-      bottomNavigationBar: SafeArea(child: _bannerWidget),
+  factory WaterfallItem.fromJson(Map<String, dynamic> json) {
+    return WaterfallItem(
+      network: json['network'] as String,
+      placementId: json['placement_id'] as String,
+      floorEcpm: (json['floor_ecpm'] as num).toDouble(),
+      timeoutMs: (json['timeout_ms'] as int?) ?? 4500,
     );
   }
 }
+
+abstract class AdNetworkAdapter {
+  String get networkName;
+  Future<void> initialize(Map<String, dynamic> config);
+  Future<bool> loadInterstitial(String placementId, {Duration timeout});
+  Future<void> showInterstitial({
+    required Function(String network, double estimatedEcpm) onImpression,
+    Function()? onDismissed,
+    Function(String error)? onFailedToShow,
+  });
+  Future<bool> loadRewarded(String placementId, {Duration timeout});
+  Future<void> showRewarded({
+    required Function(String network, double estimatedEcpm) onImpression,
+    required Function() onUserEarnedReward,
+    Function()? onDismissed,
+    Function(String error)? onFailedToShow,
+  });
+  Future<Widget?> loadBanner(String placementId, {Duration timeout});
+}
+
+class AdMobAdapter implements AdNetworkAdapter {
+  @override
+  String get networkName => 'admob';
+  bool _isInitialized = false;
+  InterstitialAd? _interstitialAd;
+  RewardedAd? _rewardedAd;
+  double _currentFloorEcpm = 0.0;
+
+  void setFloorEcpm(double ecpm) => _currentFloorEcpm = ecpm;
+
+  @override
+  Future<void> initialize(Map<String, dynamic> config) async {
+    if (_isInitialized) return;
+    await MobileAds.instance.initialize();
+    _isInitialized = true;
+  }
+
+  @override
+  Future<bool> loadInterstitial(String placementId, {Duration timeout = const Duration(seconds: 4)}) async {
+    if (!_isInitialized) await initialize({});
+    final completer = Completer<bool>();
+    _interstitialAd?.dispose();
+    _interstitialAd = null;
+
+    InterstitialAd.load(
+      adUnitId: placementId,
+      request: const AdRequest(),
+      adLoadCallback: InterstitialAdLoadCallback(
+        onAdLoaded: (ad) {
+          _interstitialAd = ad;
+          if (!completer.isCompleted) completer.complete(true);
+        },
+        onAdFailedToLoad: (_) {
+          _interstitialAd = null;
+          if (!completer.isCompleted) completer.complete(false);
+        },
+      ),
+    );
+    return completer.future.timeout(timeout, onTimeout: () {
+      _interstitialAd?.dispose();
+      _interstitialAd = null;
+      return false;
+    });
+  }
+
+  @override
+  Future<void> showInterstitial({
+    required Function(String network, double estimatedEcpm) onImpression,
+    Function()? onDismissed,
+    Function(String error)? onFailedToShow,
+  }) async {
+    if (_interstitialAd == null) {
+      onFailedToShow?.call('Not ready');
+      return;
+    }
+    _interstitialAd!.fullScreenContentCallback = FullScreenContentCallback(
+      onAdShowedFullScreenContent: (ad) => onImpression(networkName, _currentFloorEcpm),
+      onAdDismissedFullScreenContent: (ad) {
+        ad.dispose();
+        _interstitialAd = null;
+        onDismissed?.call();
+      },
+      onAdFailedToShowFullScreenContent: (ad, error) {
+        ad.dispose();
+        _interstitialAd = null;
+        onFailedToShow?.call(error.message);
+      },
+    );
+    await _interstitialAd!.show();
+  }
+
+  @override
+  Future<bool> loadRewarded(String placementId, {Duration timeout = const Duration(seconds: 4)}) async {
+    if (!_isInitialized) await initialize({});
+    final completer = Completer<bool>();
+    _rewardedAd?.dispose();
+    _rewardedAd = null;
+
+    RewardedAd.load(
+      adUnitId: placementId,
+      request: const AdRequest(),
+      rewardedAdLoadCallback: RewardedAdLoadCallback(
+        onAdLoaded: (ad) {
+          _rewardedAd = ad;
+          if (!completer.isCompleted) completer.complete(true);
+        },
+        onAdFailedToLoad: (_) {
+          _rewardedAd = null;
+          if (!completer.isCompleted) completer.complete(false);
+        },
+      ),
+    );
+    return completer.future.timeout(timeout, onTimeout: () {
+      _rewardedAd?.dispose();
+      _rewardedAd = null;
+      return false;
+    });
+  }
+
+  @override
+  Future<void> showRewarded({
+    required Function(String network, double estimatedEcpm) onImpression,
+    required Function() onUserEarnedReward,
+    Function()? onDismissed,
+    Function(String error)? onFailedToShow,
+  }) async {
+    if (_rewardedAd == null) {
+      onFailedToShow?.call('Not ready');
+      return;
+    }
+    _rewardedAd!.fullScreenContentCallback = FullScreenContentCallback(
+      onAdShowedFullScreenContent: (ad) => onImpression(networkName, _currentFloorEcpm),
+      onAdDismissedFullScreenContent: (ad) {
+        ad.dispose();
+        _rewardedAd = null;
+        onDismissed?.call();
+      },
+      onAdFailedToShowFullScreenContent: (ad, error) {
+        ad.dispose();
+        _rewardedAd = null;
+        onFailedToShow?.call(error.message);
+      },
+    );
+    await _rewardedAd!.show(onUserEarnedReward: (_, __) => onUserEarnedReward());
+  }
+
+  @override
+  Future<Widget?> loadBanner(String placementId, {Duration timeout = const Duration(seconds: 4)}) async {
+    if (!_isInitialized) await initialize({});
+    final completer = Completer<Widget?>();
+
+    final banner = BannerAd(
+      adUnitId: placementId,
+      size: AdSize.banner,
+      request: const AdRequest(),
+      listener: BannerAdListener(
+        onAdLoaded: (ad) {
+          if (!completer.isCompleted) {
+            completer.complete(SizedBox(
+              width: AdSize.banner.width.toDouble(),
+              height: AdSize.banner.height.toDouble(),
+              child: AdWidget(ad: ad as BannerAd),
+            ));
+          }
+        },
+        onAdFailedToLoad: (ad, _) {
+          ad.dispose();
+          if (!completer.isCompleted) completer.complete(null);
+        },
+      ),
+    );
+    await banner.load();
+    return completer.future.timeout(timeout, onTimeout: () {
+      banner.dispose();
+      return null;
+    });
+  }
+}
+
+class UnityAdapter implements AdNetworkAdapter {
+  @override
+  String get networkName => 'unity';
+  bool _isInitialized = false;
+  String? _loadedInterstitialId;
+  String? _loadedRewardedId;
+  double _currentFloorEcpm = 0.0;
+
+  void setFloorEcpm(double ecpm) => _currentFloorEcpm = ecpm;
+
+  @override
+  Future<void> initialize(Map<String, dynamic> config) async {
+    if (_isInitialized) return;
+    final completer = Completer<void>();
+    await UnityAds.init(
+      gameId: config['game_id'] ?? '14851',
+      testMode: config['test_mode'] ?? true,
+      onComplete: () {
+        _isInitialized = true;
+        if (!completer.isCompleted) completer.complete();
+      },
+      onFailed: (_, __) {
+        if (!completer.isCompleted) completer.complete();
+      },
+    );
+    return completer.future.timeout(const Duration(seconds: 5), onTimeout: () {});
+  }
+
+  @override
+  Future<bool> loadInterstitial(String placementId, {Duration timeout = const Duration(seconds: 4)}) async {
+    if (!_isInitialized) await initialize({'test_mode': true});
+    final completer = Completer<bool>();
+    _loadedInterstitialId = null;
+
+    UnityAds.load(
+      placementId: placementId,
+      onComplete: (id) {
+        _loadedInterstitialId = id;
+        if (!completer.isCompleted) completer.complete(true);
+      },
+      onFailed: (_, __, ___) {
+        if (!completer.isCompleted) completer.complete(false);
+      },
+    );
+    return completer.future.timeout(timeout, onTimeout: () => false);
+  }
+
+  @override
+  Future<void> showInterstitial({
+    required Function(String network, double estimatedEcpm) onImpression,
+    Function()? onDismissed,
+    Function(String error)? onFailedToShow,
+  }) async {
+    if (_loadedInterstitialId == null) {
+      onFailedToShow?.call('Not ready');
+      return;
+    }
+    final placement = _loadedInterstitialId!;
+    _loadedInterstitialId = null;
+
+    UnityAds.showVideoAd(
+      placementId: placement,
+      onStart: (_) => onImpression(networkName, _currentFloorEcpm),
+      onComplete: (_) => onDismissed?.call(),
+      onSkipped: (_) => onDismissed?.call(),
+      onFailed: (_, __, msg) => onFailedToShow?.call(msg),
+    );
+  }
+
+  @override
+  Future<bool> loadRewarded(String placementId, {Duration timeout = const Duration(seconds: 4)}) async {
+    if (!_isInitialized) await initialize({'test_mode': true});
+    final completer = Completer<bool>();
+    _loadedRewardedId = null;
+
+    UnityAds.load(
+      placementId: placementId,
+      onComplete: (id) {
+        _loadedRewardedId = id;
+        if (!completer.isCompleted) completer.complete(true);
+      },
+      onFailed: (_, __, ___) {
+        if (!completer.isCompleted) completer.complete(false);
+      },
+    );
+    return completer.future.timeout(timeout, onTimeout: () => false);
+  }
+
+  @override
+  Future<void> showRewarded({
+    required Function(String network, double estimatedEcpm) onImpression,
+    required Function() onUserEarnedReward,
+    Function()? onDismissed,
+    Function(String error)? onFailedToShow,
+  }) async {
+    if (_loadedRewardedId == null) {
+      onFailedToShow?.call('Not ready');
+      return;
+    }
+    final placement = _loadedRewardedId!;
+    _loadedRewardedId = null;
+
+    UnityAds.showVideoAd(
+      placementId: placement,
+      onStart: (_) => onImpression(networkName, _currentFloorEcpm),
+      onComplete: (_) {
+        onUserEarnedReward();
+        onDismissed?.call();
+      },
+      onSkipped: (_) => onDismissed?.call(),
+      onFailed: (_, __, msg) => onFailedToShow?.call(msg),
+    );
+  }
+
+  @override
