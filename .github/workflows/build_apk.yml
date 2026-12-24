@@ -17,13 +17,8 @@ jobs:
           flutter create temp_app --org com.vsinventive
           cp pubspec.yaml temp_app/pubspec.yaml
           cp -r lib/* temp_app/lib/
-          python3 -c '
-          p = "temp_app/android/app/src/main/AndroidManifest.xml"
-          s = open(p).read()
-          s = s.replace("<application", "<uses-permission android:name=\"android.permission.INTERNET\"/>\n    <uses-permission android:name=\"android.permission.RECORD_AUDIO\"/>\n    <application", 1)
-          s = s.replace("</application>", "    <meta-data android:name=\"com.google.android.gms.ads.APPLICATION_ID\" android:value=\"ca-app-pub-3940256099942544~3347511713\"/>\n    </application>", 1)
-          open(p, "w").write(s)
-          '
+          perl -0777 -i -pe 's/<application/<uses-permission android:name="android.permission.INTERNET"\/>\n    <uses-permission android:name="android.permission.RECORD_AUDIO"\/>\n    <application/' temp_app/android/app/src/main/AndroidManifest.xml
+          perl -0777 -i -pe 's/<\/application>/    <meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="ca-app-pub-3940256099942544~3347511713"\/>\n    <\/application>/' temp_app/android/app/src/main/AndroidManifest.xml
           sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 23/g' temp_app/android/app/build.gradle* || true
           sed -i 's/minSdkVersion flutter.minSdkVersion/minSdkVersion 23/g' temp_app/android/app/build.gradle* || true
           cd temp_app
