@@ -1,1 +1,26 @@
+name: temp_app
+description: AI Voice & Text Translator Pro
+publish_to: 'none'
+version: 1.0.0+1
 
+environment:
+  sdk: '>=3.0.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  google_mobile_ads:
+  unity_ads_plugin:
+  applovin_max:
+  http:
+  google_mlkit_translation:
+  flutter_tts:
+  speech_to_text:
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints:
+
+flutter:
+  uses-material-design: true
